@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SizeRight — Solana Position Sizing & Risk Planner</title>
+<meta name="description" content="SizeRight sizes Solana trades from live CoinGecko volatility: risk-based position size, leverage cap, TP/SL ladder, a 7-day MA-crossover sanity backtest, and Solana network execution checks.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">SR</span>
+    <div><h1>SizeRight</h1><p>Solana position sizing &amp; risk planner</p></div>
+  </div>
+  <div class="top-meta">
+    <span id="dataBadge" class="badge badge-loading">LOADING</span>
+    <span id="updatedAt" class="updated"></span>
+    <button id="refreshBtn" class="btn btn-ghost" type="button">Refresh</button>
+  </div>
+</header>
+
+<div class="risk-strip">Risk first: size from your stop, not from conviction. Paper planning only — not financial advice, no orders are placed.</div>
+
+<main class="terminal">
+  <!-- Left rail: token picker -->
+  <aside class="rail panel" aria-label="Token picker">
+    <div class="panel-head"><h2>Solana tokens</h2><span class="hint">by market cap</span></div>
+    <input id="tokenSearch" class="search" type="search" placeholder="Filter symbol or name…" aria-label="Filter tokens">
+    <div id="tokenList" class="token-list" role="listbox" aria-label="Solana ecosystem tokens"></div>
+    <p class="attribution">Market data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a></p>
+    <details class="key-box">
+      <summary>Optional CoinGecko demo key</summary>
+      <p>Stored only in your browser (localStorage), sent only to CoinGecko as
+      <code>x-cg-demo-api-key</code>. Leave empty to use the public endpoint.</p>
+      <input id="demoKey" type="password" placeholder="CG-…" autocomplete="off" aria-label="CoinGecko demo API key">
+      <button id="saveKeyBtn" class="btn btn-ghost" type="button">Save locally</button>
+    </details>
+  </aside>
+
+  <!-- Center: chart + volatility + backtest -->
+  <section class="center">
+    <div class="panel" id="tokenPanel">
+      <div class="panel-head">
+        <h2 id="tokenTitle">Select a token</h2>
+        <span id="tokenChange" class="chg"></span>
+      </div>
+      <div class="price-row">
+        <span id="tokenPrice" class="big-price">—</span>
+        <span id="tokenMeta" class="hint"></span>
+      </div>
+      <canvas id="sparkCanvas" width="760" height="220" aria-label="7 day price sparkline"></canvas>
+      <div class="stat-grid" id="volStats"></div>
+      <p class="note" id="volNote"></p>
+    </div>
+
+    <div class="panel" id="backtestPanel">
+      <div class="panel-head"><h2>Sanity backtest — MA crossover (7d hourly)</h2>
+      <span class="hint">fees + slippage included</span></div>
+      <div class="inline-form">
+        <label>Fast MA (h)<input id="btFast" type="number" value="12" min="2" max="72"></label>
+        <label>Slow MA (h)<input id="btSlow" type="number" value="48" min="4" max="160"></label>
+        <label>Fee (bps)<input id="btFee" type="number" value="10" min="0" max="200"></label>
+        <label>Slippage (bps)<input id="btSlip" type="number" value="15" min="0" max="500"></label>
+        <button id="btRun" class="btn" type="button">Run</button>
+      </div>
+      <div class="stat-grid" id="btStats"></div>
+      <p class="note">Uses the same CoinGecko 7-day hourly sparkline shown above (~168 points).
+      Tiny sample, one regime, no funding/borrow costs — a sanity check on rules, not evidence of edge.
+      Past simulation is not a promise of future results.</p>
+    </div>
+
+    <div class="panel" id="networkPanel">
+      <div class="panel-head"><h2>Solana execution check</h2><span class="hint">public RPC, read-only</span></div>
+      <div class="stat-grid" id="netStats"><div class="stat"><span>Network</span><strong>checking…</strong></div></div>
+      <p class="note" id="execHint"></p>
+      <div class="inline-form">
+        <label class="grow">Wallet address (optional, read-only SOL balance)
+          <input id="walletAddr" type="text" placeholder="Solana address…" autocomplete="off" spellcheck="false"></label>
+        <button id="walletBtn" class="btn" type="button">Check balance</button>
+      </div>
+      <p class="note" id="walletOut"></p>
+    </div>
+  </section>
+
+  <!-- Right rail: sizing + ladder -->
+  <aside class="rail panel" aria-label="Position sizing">
+    <div class="panel-head"><h2>Size the trade</h2><span class="hint">risk-based</span></div>
+    <form id="sizeForm" class="size-form">
+      <label>Direction
+        <select id="direction"><option value="long">Long</option><option value="short">Short</option></select></label>
+      <label>Account size (USD)<input id="account" type="number" value="10000" min="1" step="any"></label>
+      <label>Risk per trade (% of account)<input id="riskPct" type="number" value="1" min="0.01" max="20" step="any"></label>
+      <label>Entry price (USD)<input id="entry" type="number" step="any" min="0"></label>
+      <label>Stop distance (% from entry)<input id="stopPct" type="number" value="8" min="0.1" max="90" step="any"></label>
+      <label>Margin you would post (USD, optional)<input id="margin" type="number" placeholder="e.g. 2000" min="0" step="any"></label>
+      <button class="btn btn-accent" type="submit">Calculate plan</button>
+      <button class="btn btn-ghost" id="volStopBtn" type="button">Use volatility-suggested stop</button>
+    </form>
+    <div id="sizeOut" class="size-out"></div>
+
+    <div class="panel-head ladder-head"><h2>TP / SL ladder</h2><span class="hint">40 / 30 / 30</span></div>
+    <div class="table-wrap"><table id="ladderTable">
+      <thead><tr><th>Leg</th><th>Price</th><th>Move</th><th>Size</th><th>P&amp;L</th></tr></thead>
+      <tbody><tr><td colspan="5" class="hint">Calculate a plan to build the ladder.</td></tr></tbody>
+    </table></div>
+    <p class="note">After TP1 fills, many traders move the stop to breakeven — the remaining
+    legs then risk only give-back, not account capital. Rules, not advice.</p>
+    <button id="copyPlanBtn" class="btn btn-ghost" type="button">Copy plan as Markdown</button>
+    <p class="note" id="copyOut"></p>
+  </aside>
+</main>
+
+<footer>
+  <p>SizeRight is a planning tool built for the CoinGecko × Superteam Long Tail hackathon
+  (Trading &amp; Financial Markets). Market data by
+  <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko</a>;
+  network stats from Solana public RPC. No wallet connection, no signing, no orders.
+  AI-assisted build; formulas are shown in the README so every number can be checked.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
